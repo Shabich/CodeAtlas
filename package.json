@@ -1,13 +1,13 @@
 {
   "name": "codegraph-atlas",
-  "displayName": "CodeGraph Atlas",
+  "displayName": "codegraph-atlas",
   "description": "A stable, zoomable map of your code built from a CodeGraph index: regions instead of a node-link graph.",
   "version": "0.1.0",
   "publisher": "shabich",
   "license": "MIT",
   "repository": {
     "type": "git",
-    "url": "https://github.com/Shabich/CodeAtlas.git"
+    "url": "https://github.com/Shabich/codegraph-atlas.git"
   },
   "engines": {
     "vscode": "^1.85.0"
@@ -109,7 +109,7 @@
     "vscode:prepublish": "npm run build",
     "build": "node esbuild.mjs",
     "watch": "node esbuild.mjs --watch",
-    "lint": "eslint src media test && tsc --noEmit",
+    "lint": "eslint src media test --no-error-on-unmatched-pattern && tsc --noEmit",
     "test": "vitest run",
     "package": "npm run build && vsce package --no-dependencies -o codegraph-atlas-$npm_package_version.vsix"
   },
