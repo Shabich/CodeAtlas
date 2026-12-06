@@ -159,7 +159,14 @@ async function onMessage(ctx: vscode.ExtensionContext, m: any): Promise<void> {
 }
 
 export function activate(ctx: vscode.ExtensionContext): void {
+  const status = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Left, 0);
+  status.text = '$(map) Atlas';
+  status.tooltip = 'Open the CodeGraph Atlas map';
+  status.command = 'codegraph.atlas.open';
+  status.show();
+  if (cfg().get('openOnStart', false)) void openPanel(ctx);
   ctx.subscriptions.push(
+    status,
     vscode.commands.registerCommand('codegraph.atlas.open', () => openPanel(ctx)),
     vscode.commands.registerCommand('codegraph.atlas.selectProject', async () => {
       projects = await discover();
