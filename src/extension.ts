@@ -165,8 +165,13 @@ export function activate(ctx: vscode.ExtensionContext): void {
   status.command = 'codegraph.atlas.open';
   status.show();
   if (cfg().get('openOnStart', false)) void openPanel(ctx);
+  const side = vscode.window.createTreeView('codegraph.atlas.sidebar', {
+    treeDataProvider: { getTreeItem: (e: never) => e, getChildren: () => [] },
+  });
+  side.onDidChangeVisibility((e) => { if (e.visible && !panel) void openPanel(ctx); });
   ctx.subscriptions.push(
     status,
+    side,
     vscode.commands.registerCommand('codegraph.atlas.open', () => openPanel(ctx)),
     vscode.commands.registerCommand('codegraph.atlas.selectProject', async () => {
       projects = await discover();
