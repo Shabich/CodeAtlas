@@ -1,4 +1,4 @@
-import { hierarchy, treemap, treemapSquarify, HierarchyRectangularNode } from 'd3-hierarchy';
+import { hierarchy, pack, HierarchyCircularNode } from 'd3-hierarchy';
 import { zoom as d3zoom, zoomIdentity, ZoomTransform } from 'd3-zoom';
 import { select } from 'd3-selection';
 import type { AtlasData, Region } from '../src/types';
@@ -45,6 +45,12 @@ let hover: Node | null = null;
 const layerOff = new Set<number>();
 let impactSet = new Set<number>();
 let impactCount = new Map<Node, number>();
+/** Focus mode: node of the selection's own level -> links from the selection (0..2); null when nothing is focused. */
+let focusDist: Map<Node, number> | null = null;
+let focusEdges: [Node, Node][] = [];
+/** The layer below: direct children of the selection. */
+let focusKids: Node[] = [];
+const levelAdjCache = new Map<number, { out: Map<Node, Set<Node>>; any: Map<Node, Set<Node>> }>();
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 const canvas = $<HTMLCanvasElement>('map');
@@ -53,7 +59,8 @@ const mini = $<HTMLCanvasElement>('mini');
 let vw = 800, vh = 600, dpr = 1;
 
 // ---------- theme ----------
-interface Theme { dark: boolean; bg: string; fg: [number, number, number] }
+interface Theme { dark: boolean; bg: string; fg: [number, number, number]; sel: string }
+const LAYER_DEFAULTS: Record<string, string> = {};
 function parseColor(s: string, fb: [number, number, number]): [number, number, number] {
   s = s.trim();
   let m = /^#([0-9a-f]{6})$/i.exec(s);
@@ -66,15 +73,24 @@ function parseColor(s: string, fb: [number, number, number]): [number, number, n
 function readTheme(): Theme {
   const cs = getComputedStyle(document.body);
   const dark = !document.body.classList.contains('vscode-light');
+  const v = (name: string, fb: string) => cs.getPropertyValue(name).trim() || fb;
+  // layers use the theme's own chart colours, so the map follows the editor theme
+  const charts = ['charts-orange', 'charts-blue', 'charts-green', 'charts-purple', 'charts-yellow', 'charts-red'].map((n) => v('--vscode-' + n, ''));
+  LAYERS.forEach((l, i) => {
+    const c = charts[i];
+    LAYER_DEFAULTS[l] = c ? c : DEFAULT_COLORS[l];
+  });
+  LAYER_DEFAULTS.other = v('--vscode-descriptionForeground', DEFAULT_COLORS.other);
   return {
-    dark, bg: cs.getPropertyValue('--vscode-editor-background').trim() || (dark ? '#1e1e1e' : '#ffffff'),
-    fg: parseColor(cs.getPropertyValue('--vscode-foreground'), dark ? [204, 204, 204] : [60, 60, 60]),
+    dark, bg: v('--vscode-editor-background', dark ? '#1e1e1e' : '#ffffff'),
+    fg: parseColor(v('--vscode-foreground', ''), dark ? [204, 204, 204] : [60, 60, 60]),
+    sel: v('--vscode-focusBorder', '#007fd4'),
   };
 }
 let theme = readTheme();
 const rgba = (c: [number, number, number], a: number) => `rgba(${c[0]},${c[1]},${c[2]},${a})`;
 const hexRgb = (h: string) => parseColor(h, [138, 143, 152]);
-const layerRgb = (l: number) => hexRgb(settings.layerColors[LAYERS[l]] ?? DEFAULT_COLORS[LAYERS[l]]);
+const layerRgb = (l: number) => hexRgb(settings.layerColors[LAYERS[l]] ?? LAYER_DEFAULTS[LAYERS[l]] ?? DEFAULT_COLORS[LAYERS[l]]);
 const RED: [number, number, number] = [229, 72, 77], GREEN: [number, number, number] = [48, 164, 108];
 const ORANGE: [number, number, number] = [245, 140, 40], PURPLE: [number, number, number] = [150, 100, 230];
 const TEAL: [number, number, number] = [45, 190, 190], AMBER: [number, number, number] = [251, 146, 60];
@@ -83,20 +99,21 @@ const TEAL: [number, number, number] = [45, 190, 190], AMBER: [number, number, n
 function build(d: AtlasData): void {
   data = d;
   byKey.clear();
+  levelAdjCache.clear();
   symNode = new Array(d.syms.name.length);
   fileNode = new Array(d.files.length);
   order = [];
-  const h = hierarchy<Region>(d.tree, (r) => r.c).sum((r) => (r.c && r.c.length ? 0 : r.v));
-  const hdr = (depth: number) => (depth <= 0 ? 0 : 14 * Math.pow(0.55, depth - 1));
-  treemap<Region>().tile(treemapSquarify.ratio(1.2)).size([W, H])
-    .paddingInner((n) => Math.max(0.12, 1.6 * Math.pow(0.5, n.depth)))
-    .paddingOuter((n) => Math.max(0.12, 1.6 * Math.pow(0.5, n.depth)))
-    .paddingTop((n) => (n.children ? hdr(n.depth) : 0))(h);   // must come after paddingOuter, which resets it
+  const h = hierarchy<Region>(d.tree, (r) => r.c)
+    // sqrt: a 5-line function stays a visible star next to a 500-line one
+    .sum((r) => (r.c && r.c.length ? 0 : Math.sqrt(r.v)));
+  // Circle packing: every region is a body, its children orbit inside it.
+  pack<Region>().size([H, H]).padding((n) => Math.max(0.15, 3 * Math.pow(0.5, n.depth)))(h);
+  const ox = (W - H) / 2;
   totalWeight = Math.max(1, d.tree.v);
 
-  const conv = (hn: HierarchyRectangularNode<Region>, parent: Node | null): Node => {
+  const conv = (hn: HierarchyCircularNode<Region>, parent: Node | null): Node => {
     const n: Node = {
-      r: hn.data, parent, kids: [], depth: hn.depth, x0: hn.x0, y0: hn.y0, x1: hn.x1, y1: hn.y1, hdr: hn.children ? hdr(hn.depth) : 0,
+      r: hn.data, parent, kids: [], depth: hn.depth, x0: ox + hn.x - hn.r, y0: hn.y - hn.r, x1: ox + hn.x + hn.r, y1: hn.y + hn.r, hdr: 0,
       lo: order.length, hi: 0, nsym: 0, cand: 0, unu: 0, cov: 0, cyc: 0, nfiles: 0, maxdeg: 0,
     };
     byKey.set(hn.data.key, n);
@@ -106,7 +123,7 @@ function build(d: AtlasData): void {
     n.hi = order.length;
     return n;
   };
-  root = conv(h as HierarchyRectangularNode<Region>, null);
+  root = conv(h as HierarchyCircularNode<Region>, null);
 
   pos = new Int32Array(d.syms.name.length).fill(-1);
   order.forEach((s, i) => { pos[s] = i; });
@@ -153,11 +170,13 @@ function visibleRegion(leaf: Node): Node {
   return cur;
 }
 const ancestorAtDepth = (n: Node, depth: number): Node => { let c = n; while (c.depth > depth && c.parent) c = c.parent; return c; };
+/** Is the world point inside the body (circle) of `n`? */
+const inside = (n: Node, wx: number, wy: number) => Math.hypot(wx - (n.x0 + n.x1) / 2, wy - (n.y0 + n.y1) / 2) <= (n.x1 - n.x0) / 2;
 const contains = (a: Node, s: number) => pos[s] >= a.lo && pos[s] < a.hi;
 
 // ---------- drawing ops (shared by canvas and SVG export) ----------
 type Op =
-  | { t: 'r'; x: number; y: number; w: number; h: number; fill?: string; stroke?: string; lw?: number }
+  | { t: 'o'; x: number; y: number; r: number; fill?: string; stroke?: string; lw?: number; dash?: boolean }
   | { t: 'x'; x: number; y: number; s: string; size: number; fill: string; align?: 'center' | 'left'; bold?: boolean }
   | { t: 'a'; x0: number; y0: number; cx: number; cy: number; x1: number; y1: number; stroke: string; lw: number; label?: string };
 let ops: Op[] = [];
@@ -175,6 +194,7 @@ function symColor(s: number, n: Node): { fill: string; alpha: number } {
   const off = layerOff.has(data.syms.layer[s]);
   const dim = off ? 0.12 : 1;
   const T = theme.dark;
+  if (focusDist) return { fill: rgba(lc, 0.05), alpha: 1 };
   switch (overlay) {
     case 'unused': return unusedSet.has(s) ? { fill: rgba(RED, 0.92 * dim), alpha: 1 } : { fill: rgba(lc, 0.14 * dim), alpha: 1 };
     case 'coverage': {
@@ -195,6 +215,7 @@ function regionFill(n: Node): string {
   const T = theme.dark;
   const t = n.r.type;
   const base = (a: number) => rgba(theme.fg, a);
+  if (focusDist) return base(0.008);
   if (overlay !== 'none' && t !== 0) {
     const ratio = (v: number, tot: number) => (tot ? v / tot : 0);
     switch (overlay) {
@@ -207,48 +228,49 @@ function regionFill(n: Node): string {
   }
   if (t === 2) {
     const lc = layerRgb(n.r.l);
-    return rgba(lc, (T ? 0.2 : 0.22) * (layerOff.has(n.r.l) ? 0.3 : 1));
+    return rgba(lc, (T ? 0.1 : 0.12) * (layerOff.has(n.r.l) ? 0.3 : 1));
   }
-  return base(t === 1 ? 0.035 + 0.025 * (n.depth % 3) : 0.03);
+  return base(t === 1 ? 0.012 + 0.012 * (n.depth % 3) : 0.012);
 }
 
 function drawNode(n: Node): void {
   const x = sx(n.x0), y = sy(n.y0), w = (n.x1 - n.x0) * transform.k, h = (n.y1 - n.y0) * transform.k;
   if (x > vw || y > vh || x + w < 0 || y + h < 0 || w < MIN_PX || h < MIN_PX) return;
+  const R = w / 2, mx = x + R, my = y + R;
   const t = n.r.type;
   drawnCount++;
   let fill: string;
   if (t === 3 && n.r.s !== undefined) fill = symColor(n.r.s, n).fill;
   else fill = regionFill(n);
   const isSel = selected === n, isHover = hover === n;
+  const leaf = t === 3, dim = !!focusDist;
+  const lc = layerRgb(n.r.l);
   ops.push({
-    t: 'r', x, y, w, h, fill: n.depth === 0 ? undefined : fill,
-    stroke: isSel ? 'rgb(255,200,0)' : isHover ? rgba(theme.fg, 0.9) : rgba(theme.fg, w < 6 ? 0.08 : 0.22),
-    lw: isSel ? 2.5 : isHover ? 1.5 : 0.7,
+    t: 'o', x: mx, y: my, r: R, fill: n.depth === 0 ? undefined : fill, 
+    // orbits: files take the colour of their layer, directories stay pale; stars have no ring until hovered
+    stroke: isSel ? theme.sel : isHover ? rgba(theme.fg, 0.9) : leaf ? undefined : dim ? rgba(theme.fg, 0.05) : t === 2 ? rgba(lc, 0.38) : rgba(theme.fg, w < 6 ? 0.05 : 0.14),
+    lw: isSel ? 2.5 : isHover ? 1.5 : 0.8, dash: t === 1,
   });
   const open = expanded(n);
   if (open) {
-    // header label, only when it fits
-    const hs = n.hdr * transform.k;
-    if (hs >= 9) {
-      const size = Math.min(15, hs * 0.72);
-      const label = n.r.name;
-      if (textW(label, size, true) <= w - 8) ops.push({ t: 'x', x: x + 4, y: y + hs * 0.5, s: label, size, fill: rgba(theme.fg, 0.92), align: 'left', bold: true });
-    }
+    // name above the orbit, only when it fits
+    const size = Math.min(15, Math.max(9, w * 0.05));
+    const label = n.r.name;
+    if (!dim && w >= 120 && textW(label, size, true) <= w * 0.9) ops.push({ t: 'x', x: mx, y: y - size * 0.8, s: label, size, fill: rgba(theme.fg, 0.9), bold: true });
     for (const k of n.kids) drawNode(k);
     return;
   }
-  // collapsed region: centered label when it fits
-  const size = Math.min(14, h * 0.45, w * 0.3);
-  if (size >= 7.5) {
+  // collapsed body: centered label when it fits
+  const size = Math.min(14, h * 0.3, w * 0.22);
+  if (!dim && size >= 7.5) {
     const label = n.r.name;
     const lw = textW(label, size);
-    if (lw <= w - 6) {
+    if (lw <= w * 0.82) {
       ops.push({ t: 'x', x: x + w / 2, y: y + h / 2 - (t === 3 && h > 46 && n.r.s !== undefined ? size * 0.6 : 0), s: label, size, fill: rgba(theme.fg, 0.95), align: 'center' });
       if (t === 3 && n.r.s !== undefined && h > 46) {
         const sig = data.syms.sig[n.r.s];
         const ss = Math.min(11, size * 0.8);
-        if (sig && textW(sig, ss) <= w - 6) ops.push({ t: 'x', x: x + w / 2, y: y + h / 2 + size * 0.8, s: sig, size: ss, fill: rgba(theme.fg, 0.65), align: 'center' });
+        if (sig && textW(sig, ss) <= w * 0.75) ops.push({ t: 'x', x: x + w / 2, y: y + h / 2 + size * 0.8, s: sig, size: ss, fill: rgba(theme.fg, 0.65), align: 'center' });
       }
     }
   }
@@ -312,8 +334,71 @@ function drawArcs(): void {
     const lw = depsMode ? 1.5 + 6 * Math.sqrt(a.n / maxN) : 1 + Math.min(2, Math.log2(1 + a.n) * 0.4);
     ops.push({ t: 'a', x0, y0, cx: cxm, cy: cym, x1, y1, stroke: a.color, lw, label: a.label ? String(a.n) : undefined });
     const other = a.a === focusNode() ? a.b : a.a;
-    const rx = sx(other.x0), ry = sy(other.y0);
-    ops.push({ t: 'r', x: rx, y: ry, w: (other.x1 - other.x0) * transform.k, h: (other.y1 - other.y0) * transform.k, stroke: a.color, lw: 2 });
+    ops.push({ t: 'o', x: cx(other), y: cy(other), r: ((other.x1 - other.x0) * transform.k) / 2 + 2, stroke: a.color, lw: 2 });
+  }
+}
+
+// ---------- focus: the selection, the layer below it, and its links up to 2 hops on its own level ----------
+const HOP_R = [0, 9, 7];   // minimum on-screen radius of linked nodes, whatever the zoom
+/** Links between nodes of one depth (symbol edges rolled up to their ancestor at that depth). */
+function levelAdj(d: number) {
+  let c = levelAdjCache.get(d);
+  if (c) return c;
+  const out = new Map<Node, Set<Node>>(), any = new Map<Node, Set<Node>>();
+  const add = (m: Map<Node, Set<Node>>, a: Node, b: Node) => { let x = m.get(a); if (!x) m.set(a, (x = new Set())); x.add(b); };
+  for (let i = 0; i < data.edges.length; i += 3) {
+    const a = ancestorAtDepth(symNode[data.edges[i]], d), b = ancestorAtDepth(symNode[data.edges[i + 1]], d);
+    if (a === b) continue;
+    add(out, a, b); add(any, a, b); add(any, b, a);
+  }
+  c = { out, any };
+  levelAdjCache.set(d, c);
+  return c;
+}
+function computeFocus(): void {
+  focusDist = null; focusEdges = []; focusKids = [];
+  if (!selected || selected.depth === 0) return;
+  const { out, any } = levelAdj(selected.depth);
+  const dist = new Map<Node, number>([[selected, 0]]);
+  let frontier: Node[] = [selected];
+  for (let h = 1; h <= 2; h++) {
+    const next: Node[] = [];
+    for (const a of frontier) for (const b of any.get(a) ?? []) {
+      if (!dist.has(b) && dist.size < 300) { dist.set(b, h); next.push(b); }
+    }
+    frontier = next;
+  }
+  for (const a of dist.keys()) for (const b of out.get(a) ?? []) {
+    if (dist.has(b)) focusEdges.push([a, b]);
+  }
+  focusKids = selected.kids.slice(0, 300);
+  focusDist = dist;
+}
+const screenR = (n: Node) => ((n.x1 - n.x0) * transform.k) / 2;
+function drawFocus(): void {
+  if (!focusDist) return;
+  for (const [a, b] of focusEdges) {
+    const x0 = cx(a), y0 = cy(a), x1 = cx(b), y1 = cy(b);
+    if ((x0 < 0 && x1 < 0) || (y0 < 0 && y1 < 0) || (x0 > vw && x1 > vw) || (y0 > vh && y1 > vh)) continue;
+    const far = Math.max(focusDist.get(a)!, focusDist.get(b)!);
+    const dx = x1 - x0, dy = y1 - y0, len = Math.hypot(dx, dy) || 1, bend = Math.min(60, len * 0.12);
+    ops.push({ t: 'a', x0, y0, cx: (x0 + x1) / 2 - (dy / len) * bend, cy: (y0 + y1) / 2 + (dx / len) * bend, x1, y1,
+      stroke: far <= 1 ? rgba(TEAL, 0.85) : rgba(PURPLE, 0.6), lw: far <= 1 ? 1.8 : 1.2 });
+  }
+  const byHop = [...focusDist.entries()].sort((p, q) => q[1] - p[1]);   // the selection is drawn last, on top
+  for (const [n, d] of byHop) {
+    const x = cx(n), y = cy(n);
+    const sr = screenR(n), r = d === 0 ? sr : Math.max(sr, HOP_R[d]);
+    if (x + r < 0 || y + r < 0 || x - r > vw || y - r > vh) continue;
+    const c = layerRgb(n.r.l);
+    ops.push({ t: 'o', x, y, r, fill: rgba(c, d === 0 ? 0.1 : 0.6), stroke: d === 0 ? theme.sel : rgba(c, 0.95), lw: d === 0 ? 2 : 1.2 });
+    ops.push({ t: 'x', x, y: d === 0 && sr > 30 ? y - sr - 9 : y + r + 9, s: n.r.name, size: d === 0 ? 12 : 10.5, fill: rgba(theme.fg, d === 2 ? 0.75 : 0.95), bold: d === 0 });
+  }
+  for (const k of focusKids) {
+    const x = cx(k), y = cy(k), r = Math.max(screenR(k), 3);
+    if (x + r < 0 || y + r < 0 || x - r > vw || y - r > vh) continue;
+    ops.push({ t: 'o', x, y, r, fill: rgba(layerRgb(k.r.l), 0.92), stroke: rgba(theme.fg, 0.5), lw: 0.8 });
+    if (r >= 14) ops.push({ t: 'x', x, y, s: k.r.name, size: Math.min(12, r * 0.4), fill: rgba(theme.fg, 0.95) });
   }
 }
 
@@ -322,7 +407,7 @@ function frame(): void {
   if (!root) return;
   ops = []; drawnCount = 0;
   for (const k of root.kids) drawNode(k);
-  drawArcs();
+  if (focusDist) drawFocus(); else drawArcs();
   paint(ctx, ops);
   $('count').textContent = `${drawnCount} regions · ×${transform.k.toFixed(transform.k < 10 ? 2 : 0)}`;
   const per = (totalWeight / (W * H)); // weight per world unit²
@@ -339,9 +424,12 @@ function paint(c: CanvasRenderingContext2D, list: Op[]): void {
   c.fillStyle = theme.bg; c.fillRect(0, 0, vw, vh);
   c.textBaseline = 'middle';
   for (const o of list) {
-    if (o.t === 'r') {
-      if (o.fill) { c.fillStyle = o.fill; c.fillRect(o.x, o.y, o.w, o.h); }
-      if (o.stroke) { c.strokeStyle = o.stroke; c.lineWidth = o.lw ?? 1; c.strokeRect(o.x + 0.5, o.y + 0.5, Math.max(0, o.w - 1), Math.max(0, o.h - 1)); }
+    if (o.t === 'o') {
+      c.beginPath(); c.arc(o.x, o.y, Math.max(0.1, o.r), 0, Math.PI * 2);
+      if (o.fill) {
+        c.fillStyle = o.fill; c.fill();
+      }
+      if (o.stroke) { c.strokeStyle = o.stroke; c.lineWidth = o.lw ?? 1; c.setLineDash(o.dash ? [4, 5] : []); c.stroke(); c.setLineDash([]); }
     } else if (o.t === 'x') {
       c.font = `${o.bold ? '600 ' : ''}${o.size}px sans-serif`; c.fillStyle = o.fill; c.textAlign = o.align === 'left' ? 'left' : 'center';
       c.fillText(o.s, o.x, o.y);
@@ -364,7 +452,9 @@ function toSvg(): string {
   const parts = [`<svg xmlns="http://www.w3.org/2000/svg" width="${vw}" height="${vh}" viewBox="0 0 ${vw} ${vh}" font-family="sans-serif">`,
     `<rect width="100%" height="100%" fill="${theme.bg}"/>`];
   for (const o of ops) {
-    if (o.t === 'r') parts.push(`<rect x="${o.x.toFixed(1)}" y="${o.y.toFixed(1)}" width="${o.w.toFixed(1)}" height="${o.h.toFixed(1)}" fill="${o.fill ?? 'none'}" stroke="${o.stroke ?? 'none'}" stroke-width="${o.lw ?? 1}"/>`);
+    if (o.t === 'o') {
+      parts.push(`<circle cx="${o.x.toFixed(1)}" cy="${o.y.toFixed(1)}" r="${o.r.toFixed(1)}" fill="${o.fill ?? 'none'}" stroke="${o.stroke ?? 'none'}" stroke-width="${o.lw ?? 1}"${o.dash ? ' stroke-dasharray="4 5"' : ''}/>`);
+    }
     else if (o.t === 'x') parts.push(`<text x="${o.x.toFixed(1)}" y="${o.y.toFixed(1)}" font-size="${o.size.toFixed(1)}" fill="${o.fill}" text-anchor="${o.align === 'left' ? 'start' : 'middle'}" dominant-baseline="central"${o.bold ? ' font-weight="600"' : ''}>${esc(o.s)}</text>`);
     else {
       parts.push(`<path d="M${o.x0.toFixed(1)},${o.y0.toFixed(1)} Q${o.cx.toFixed(1)},${o.cy.toFixed(1)} ${o.x1.toFixed(1)},${o.y1.toFixed(1)}" fill="none" stroke="${o.stroke}" stroke-width="${o.lw.toFixed(1)}" stroke-linecap="round"/>`);
@@ -385,15 +475,15 @@ function drawMini(): void {
   c.fillStyle = theme.bg; c.fillRect(0, 0, W, H);
   const draw = (n: Node, lvl: number) => {
     for (const k of n.kids) {
-      c.fillStyle = rgba(layerRgb(k.r.l), 0.45);
-      c.fillRect(k.x0, k.y0, k.x1 - k.x0, k.y1 - k.y0);
-      c.strokeStyle = rgba(theme.fg, 0.35); c.lineWidth = lvl === 0 ? 3 : 1.5;
-      c.strokeRect(k.x0, k.y0, k.x1 - k.x0, k.y1 - k.y0);
+      const r = (k.x1 - k.x0) / 2;
+      c.beginPath(); c.arc(k.x0 + r, k.y0 + r, r, 0, Math.PI * 2);
+      c.fillStyle = rgba(layerRgb(k.r.l), 0.4); c.fill();
+      c.strokeStyle = rgba(theme.fg, 0.35); c.lineWidth = lvl === 0 ? 3 : 1.5; c.stroke();
       if (lvl < 1) draw(k, lvl + 1);
     }
   };
   draw(root, 0);
-  c.strokeStyle = 'rgb(255,200,0)'; c.lineWidth = 6;
+  c.strokeStyle = theme.sel; c.lineWidth = 6;
   const x = -transform.x / transform.k, y = -transform.y / transform.k;
   c.strokeRect(x, y, vw / transform.k, vh / transform.k);
 }
@@ -406,7 +496,7 @@ function updateCrumbs(): void {
   let n: Node = root;
   for (;;) {
     chain.push(n);
-    const k = n.kids.find((c) => wx >= c.x0 && wx <= c.x1 && wy >= c.y0 && wy <= c.y1);
+    const k = n.kids.find((c) => inside(c, wx, wy));
     if (!k || (k.x1 - k.x0) * transform.k < vw * 0.45) break;
     n = k;
   }
@@ -464,6 +554,7 @@ function impactOf(set: (s: number) => boolean, from: Node): Set<number> {
 }
 function recomputeImpact(): void {
   impactSet = new Set(); impactCount = new Map();
+  computeFocus();
   if (!selected) return;
   const sel = selected;
   impactSet = impactOf((s) => contains(sel, s), sel);
@@ -607,10 +698,21 @@ function buildLegend(): void {
 
 // ---------- interaction ----------
 function pick(px: number, py: number): Node | null {
+  if (focusDist) {
+    const near = (n: Node, r: number, slack: number) => Math.hypot(cx(n) - px, cy(n) - py) - r <= slack;
+    let best: Node | null = null, bd = Infinity;
+    for (const k of focusKids) { const r = Math.max(screenR(k), 3), dd = Math.hypot(cx(k) - px, cy(k) - py) - r; if (dd <= 3 && dd < bd) { bd = dd; best = k; } }
+    if (best) return best;
+    for (const [n, d] of focusDist) {
+      const r = d === 0 ? screenR(n) : Math.max(screenR(n), HOP_R[d]);
+      if (near(n, r, 3)) { const dd = Math.hypot(cx(n) - px, cy(n) - py) - r; if (dd < bd) { bd = dd; best = n; } }
+    }
+    if (best) return best;
+  }
   const wx = (px - transform.x) / transform.k, wy = (py - transform.y) / transform.k;
   let n: Node = root, hit: Node | null = null;
   for (;;) {
-    const k = n.kids.find((c) => wx >= c.x0 && wx <= c.x1 && wy >= c.y0 && wy <= c.y1);
+    const k = n.kids.find((c) => inside(c, wx, wy));
     if (!k || (k.x1 - k.x0) * transform.k < MIN_PX || (k.y1 - k.y0) * transform.k < MIN_PX) break;
     hit = k;
     if (!expanded(k)) break;
@@ -677,7 +779,13 @@ function init(): void {
     const n = pick(ev.offsetX, ev.offsetY);
     if (!n) { select_(null); return; }
     if (ev.metaKey || ev.ctrlKey) { openNode(n); return; }
-    select_(n);
+    if (n === selected) select_(null);   // second click: back to the whole galaxy
+    else {
+      select_(n);
+      // a gentle zoom towards the node, centred on it
+      const k = Math.min(600, transform.k * 1.5), wx = (n.x0 + n.x1) / 2, wy = (n.y0 + n.y1) / 2;
+      animateTo(zoomIdentity.translate(vw / 2 - wx * k, vh / 2 - wy * k).scale(k), 400);
+    }
   });
   canvas.addEventListener('dblclick', (ev) => { const n = pick(ev.offsetX, ev.offsetY); if (n) zoomTo(n); });
   mini.addEventListener('click', (ev) => {

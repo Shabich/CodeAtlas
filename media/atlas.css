@@ -14,7 +14,7 @@ button.on { background: var(--vscode-button-background); color: var(--vscode-but
 #results small { opacity: .6; margin-left: 6px; }
 #legend { right: 8px; bottom: 8px; flex-direction: column; align-items: flex-start; gap: 2px; z-index: 2; }
 #legend div { cursor: pointer; display: flex; gap: 6px; align-items: center; } #legend div.off { opacity: .35; }
-#legend i { width: 10px; height: 10px; border-radius: 2px; display: inline-block; }
+#legend i { width: 10px; height: 10px; border-radius: 50%; box-shadow: 0 0 6px currentColor; display: inline-block; }
 #mini { position: absolute; left: 8px; bottom: 34px; border: 1px solid var(--vscode-editorWidget-border, #8886); background: var(--vscode-editorWidget-background); z-index: 2; cursor: pointer; opacity: .92; }
 #foot { left: 8px; bottom: 8px; z-index: 2; opacity: .9; }
 #details { position: absolute; top: 52px; right: 8px; width: 310px; max-height: calc(100% - 150px); overflow: auto; z-index: 3; display: none; flex-direction: column; align-items: stretch; gap: 4px; }

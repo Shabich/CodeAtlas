@@ -1,8 +1,8 @@
 {
   "name": "codegraph-atlas",
   "displayName": "codegraph-atlas",
-  "description": "A stable, zoomable map of your code built from a CodeGraph index: regions instead of a node-link graph.",
-  "version": "0.1.1",
+  "description": "Explore your codebase as a zoomable galaxy of nodes: dependency graph, call graph, impact analysis, dead code, test coverage, circular dependencies and architecture map, built from a CodeGraph index.",
+  "version": "0.1.2",
   "publisher": "shabich",
   "license": "MIT",
   "repository": {
@@ -12,6 +12,7 @@
   "engines": {
     "vscode": "^1.85.0"
   },
+  "keywords": ["codegraph", "atlas", "code map", "code graph", "code visualization", "codebase visualization", "codebase explorer", "codebase navigation", "dependency graph", "dependency visualization", "call graph", "call hierarchy", "impact analysis", "architecture", "architecture diagram", "code architecture", "code structure", "code exploration", "code understanding", "onboarding", "refactoring", "dead code", "unused code", "circular dependencies", "test coverage", "code quality", "static analysis", "treemap", "graph", "nodes"],
   "categories": [
     "Visualization",
     "Other"
