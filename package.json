@@ -2,7 +2,7 @@
   "name": "codegraph-atlas",
   "displayName": "codegraph-atlas",
   "description": "A stable, zoomable map of your code built from a CodeGraph index: regions instead of a node-link graph.",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "publisher": "shabich",
   "license": "MIT",
   "repository": {
@@ -18,7 +18,9 @@
   ],
   "main": "./dist/extension.js",
   "activationEvents": [
-    "onCommand:codegraph.atlas.open"
+    "onCommand:codegraph.atlas.open",
+    "onView:codegraph.atlas.sidebar",
+    "onStartupFinished"
   ],
   "contributes": {
     "commands": [
@@ -97,14 +99,41 @@
           "default": {},
           "description": "Override layer colors, e.g. {\"service\": \"#3b82f6\"}."
         },
-        "codegraph.atlas.openOnStart": { "type": "boolean", "default": false, "description": "Open the map automatically when a workspace with a CodeGraph index is opened." },
+        "codegraph.atlas.openOnStart": {
+          "type": "boolean",
+          "default": false,
+          "description": "Open the map automatically when a workspace with a CodeGraph index is opened."
+        },
         "codegraph.atlas.autoReload": {
           "type": "boolean",
           "default": true,
           "description": "Reload the map when the index changes, keeping zoom and selection."
         }
       }
-    }
+    },
+    "viewsContainers": {
+      "activitybar": [
+        {
+          "id": "codegraph-atlas",
+          "title": "CodeGraph Atlas",
+          "icon": "media/atlas.svg"
+        }
+      ]
+    },
+    "views": {
+      "codegraph-atlas": [
+        {
+          "id": "codegraph.atlas.sidebar",
+          "name": "Atlas"
+        }
+      ]
+    },
+    "viewsWelcome": [
+      {
+        "view": "codegraph.atlas.sidebar",
+        "contents": "Explore your code as a stable, zoomable map.\n[Open map](command:codegraph.atlas.open)\n[Select project](command:codegraph.atlas.selectProject)"
+      }
+    ]
   },
   "scripts": {
     "vscode:prepublish": "npm run build",
