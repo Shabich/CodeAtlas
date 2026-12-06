@@ -97,6 +97,7 @@
           "default": {},
           "description": "Override layer colors, e.g. {\"service\": \"#3b82f6\"}."
         },
+        "codegraph.atlas.openOnStart": { "type": "boolean", "default": false, "description": "Open the map automatically when a workspace with a CodeGraph index is opened." },
         "codegraph.atlas.autoReload": {
           "type": "boolean",
           "default": true,
