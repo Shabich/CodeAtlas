@@ -1,0 +1,30 @@
+html, body { margin: 0; height: 100%; overflow: hidden; background: var(--vscode-editor-background); color: var(--vscode-foreground); font-family: var(--vscode-font-family); font-size: 12px; }
+#map { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+.bar { position: absolute; display: flex; gap: 6px; align-items: center; padding: 4px 6px; background: var(--vscode-editorWidget-background); border: 1px solid var(--vscode-editorWidget-border, #8884); border-radius: 4px; }
+#top { top: 8px; left: 8px; right: 8px; flex-wrap: wrap; z-index: 3; }
+#crumbs { flex: 1; min-width: 120px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; direction: rtl; text-align: left; }
+#crumbs span { cursor: pointer; opacity: .85; } #crumbs span:hover { text-decoration: underline; }
+input, select, button { font: inherit; color: var(--vscode-input-foreground); background: var(--vscode-input-background); border: 1px solid var(--vscode-input-border, #8886); border-radius: 3px; padding: 2px 6px; }
+button { cursor: pointer; background: var(--vscode-button-secondaryBackground); color: var(--vscode-button-secondaryForeground); }
+button.on { background: var(--vscode-button-background); color: var(--vscode-button-foreground); }
+#search { width: 190px; }
+#results { position: absolute; top: 44px; left: 8px; width: 380px; max-height: 320px; overflow: auto; z-index: 4; display: none; padding: 2px; flex-direction: column; align-items: stretch; gap: 0; }
+#results div { padding: 3px 6px; cursor: pointer; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#results div:hover, #results div.sel { background: var(--vscode-list-hoverBackground); }
+#results small { opacity: .6; margin-left: 6px; }
+#legend { right: 8px; bottom: 8px; flex-direction: column; align-items: flex-start; gap: 2px; z-index: 2; }
+#legend div { cursor: pointer; display: flex; gap: 6px; align-items: center; } #legend div.off { opacity: .35; }
+#legend i { width: 10px; height: 10px; border-radius: 2px; display: inline-block; }
+#mini { position: absolute; left: 8px; bottom: 34px; border: 1px solid var(--vscode-editorWidget-border, #8886); background: var(--vscode-editorWidget-background); z-index: 2; cursor: pointer; opacity: .92; }
+#foot { left: 8px; bottom: 8px; z-index: 2; opacity: .9; }
+#details { position: absolute; top: 52px; right: 8px; width: 310px; max-height: calc(100% - 150px); overflow: auto; z-index: 3; display: none; flex-direction: column; align-items: stretch; gap: 4px; }
+#details h3 { margin: 0; font-size: 13px; word-break: break-all; } #details .k { opacity: .65; }
+#details .li { cursor: pointer; padding: 1px 4px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } #details .li:hover { background: var(--vscode-list-hoverBackground); }
+#details .row { display: flex; gap: 4px; flex-wrap: wrap; }
+#hood { position: absolute; inset: 52px 340px 40px 8px; z-index: 5; display: none; flex-direction: column; align-items: stretch; background: var(--vscode-editor-background); }
+#hood .cols { display: flex; gap: 16px; flex: 1; overflow: auto; }
+#hood .col { flex: 1; min-width: 0; } #hood .col h4 { margin: 4px 0; opacity: .7; }
+#hood .it { padding: 3px 6px; margin: 2px 0; border-left: 3px solid; cursor: pointer; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; background: var(--vscode-editorWidget-background); }
+#hood .center { align-self: center; font-weight: 600; padding: 10px; border: 2px solid; margin-top: 20px; }
+#tip { position: absolute; pointer-events: none; z-index: 6; display: none; max-width: 420px; padding: 3px 7px; }
+#empty { position: absolute; inset: 0; display: none; align-items: center; justify-content: center; text-align: center; opacity: .7; }
