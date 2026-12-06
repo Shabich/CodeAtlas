@@ -1,0 +1,135 @@
+{
+  "name": "codegraph-atlas",
+  "displayName": "CodeGraph Atlas",
+  "description": "A stable, zoomable map of your code built from a CodeGraph index: regions instead of a node-link graph.",
+  "version": "0.1.0",
+  "publisher": "shabich",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/Shabich/CodeAtlas.git"
+  },
+  "engines": {
+    "vscode": "^1.85.0"
+  },
+  "categories": [
+    "Visualization",
+    "Other"
+  ],
+  "main": "./dist/extension.js",
+  "activationEvents": [
+    "onCommand:codegraph.atlas.open"
+  ],
+  "contributes": {
+    "commands": [
+      {
+        "command": "codegraph.atlas.open",
+        "title": "Atlas: Open map"
+      },
+      {
+        "command": "codegraph.atlas.selectProject",
+        "title": "Atlas: Select project"
+      },
+      {
+        "command": "codegraph.atlas.locate",
+        "title": "Atlas: Locate this symbol"
+      }
+    ],
+    "menus": {
+      "editor/context": [
+        {
+          "command": "codegraph.atlas.locate",
+          "when": "editorTextFocus",
+          "group": "navigation@99"
+        }
+      ]
+    },
+    "configuration": {
+      "title": "CodeGraph Atlas",
+      "properties": {
+        "codegraph.atlas.continents": {
+          "type": "boolean",
+          "default": false,
+          "description": "Show every detected .codegraph index as a continent on a single map."
+        },
+        "codegraph.atlas.sizeMetric": {
+          "type": "string",
+          "enum": [
+            "lines",
+            "symbols"
+          ],
+          "default": "lines",
+          "description": "What the surface of a region is proportional to."
+        },
+        "codegraph.atlas.maxArcs": {
+          "type": "number",
+          "default": 50,
+          "minimum": 5,
+          "maximum": 200,
+          "description": "Maximum number of arcs drawn at once."
+        },
+        "codegraph.atlas.exclude": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "default": [],
+          "description": "Regular expressions; files whose path matches are left out of the map."
+        },
+        "codegraph.atlas.layerRules": {
+          "type": "array",
+          "default": [],
+          "description": "Extra layer rules, checked first: [{\"layer\": \"service\", \"pattern\": \"regex on path\"}].",
+          "items": {
+            "type": "object",
+            "properties": {
+              "layer": {
+                "type": "string"
+              },
+              "pattern": {
+                "type": "string"
+              }
+            }
+          }
+        },
+        "codegraph.atlas.layerColors": {
+          "type": "object",
+          "default": {},
+          "description": "Override layer colors, e.g. {\"service\": \"#3b82f6\"}."
+        },
+        "codegraph.atlas.autoReload": {
+          "type": "boolean",
+          "default": true,
+          "description": "Reload the map when the index changes, keeping zoom and selection."
+        }
+      }
+    }
+  },
+  "scripts": {
+    "vscode:prepublish": "npm run build",
+    "build": "node esbuild.mjs",
+    "watch": "node esbuild.mjs --watch",
+    "lint": "eslint src media test && tsc --noEmit",
+    "test": "vitest run",
+    "package": "npm run build && vsce package --no-dependencies -o codegraph-atlas-$npm_package_version.vsix"
+  },
+  "devDependencies": {
+    "@eslint/js": "^10.0.1",
+    "@types/d3-hierarchy": "^3.1.7",
+    "@types/d3-selection": "^3.0.14",
+    "@types/d3-zoom": "^3.0.9",
+    "@types/node": "^26.6.11",
+    "@types/sql.js": "^1.16.1",
+    "@types/vscode": "1.85",
+    "@vscode/vsce": "^4.1.1",
+    "d3-hierarchy": "^3.1.3",
+    "d3-selection": "^3.0.1",
+    "d3-zoom": "^3.0.1",
+    "esbuild": "^0.28.2",
+    "eslint": "^10.16.0",
+    "sql.js": "^1.17.0",
+    "typescript": "^6.0.3",
+    "typescript-eslint": "^8.74.0",
+    "vitest": "^5.1.2"
+  }
+}
