@@ -1,0 +1,10 @@
+**
+!dist/extension.js
+!dist/webview.js
+!dist/sql-wasm.wasm
+!media/atlas.css
+!package.json
+!README.md
+!LICENSE
+!CHANGELOG.md
+!docs/*.png
